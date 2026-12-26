@@ -1,103 +1,211 @@
-:root {
-  --bg: #f6f7f9;
-  --card: #ffffff;
-  --text: #18202c;
-  --muted: #5a6577;
-  --border: #dfe4ec;
-  --accent: #1d4ed8;
-}
-
 * {
   box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: Arial, sans-serif;
 }
 
 body {
-  margin: 0;
-  font-family: system-ui, -apple-system, sans-serif;
-  background: var(--bg);
-  color: var(--text);
+  background-color: #f4f6f9;
+  color: #333;
+  padding: 20px;
 }
 
 .header {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 24px 16px 12px;
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 20px;
+  gap: 15px;
 }
 
 .controls {
   display: flex;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
-input, select {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
-  font-size: 14px;
+.controls input,
+.controls select {
+  padding: 8px 12px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
 }
 
-main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 12px 16px 40px;
+.container {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .container {
+    grid-template-columns: 1fr;
+  }
 }
 
 .status {
-  color: var(--muted);
-  margin: 0 0 14px;
+  margin-bottom: 10px;
+  color: #555;
+  font-size: 14px;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 16px;
 }
 
 .card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px;
+  background: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 15px;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.card h3 {
+  font-size: 16px;
+  color: #222;
+}
+
+.card .meta {
+  font-size: 13px;
+  color: #666;
+}
+
+.card .price {
+  font-size: 18px;
+  font-weight: bold;
+  color: #0b5ed7;
+}
+
+.card .stock {
+  font-size: 12px;
+  color: #198754;
+}
+
+.card .stock.out {
+  color: #dc3545;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 14px;
+  transition: background 0.2s;
+}
+
+.btn-primary {
+  background-color: #0b5ed7;
+  color: #fff;
+}
+
+.btn-primary:hover {
+  background-color: #094db1;
+}
+
+.btn-primary:disabled {
+  background-color: #adb5bd;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background-color: #6c757d;
+  color: #fff;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.btn-danger {
+  background-color: #dc3545;
+  color: #fff;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.cart-section {
+  background: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 18px;
+  position: sticky;
+  top: 20px;
+}
+
+.cart-section h2 {
+  margin-bottom: 12px;
+  font-size: 20px;
+}
+
+.cart-message {
+  font-size: 13px;
+  color: #dc3545;
+  margin-bottom: 10px;
+  min-height: 18px;
+}
+
+.cart-items {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 400px;
+  overflow-y: auto;
+  margin-bottom: 15px;
+}
+
+.empty-cart {
+  color: #777;
+  font-size: 14px;
+}
+
+.cart-item {
+  border-bottom: 1px solid #eee;
+  padding-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cart-item-header {
+  display: flex;
+  justify-content: space-between;
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.cart-item-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.qty-controls {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.card-id {
-  font-size: 12px;
-  color: var(--muted);
+.qty-controls button {
+  padding: 4px 10px;
+  background-color: #e9ecef;
+  color: #333;
 }
 
-.card-title {
-  margin: 0;
-  font-size: 18px;
+.cart-summary {
+  border-top: 2px solid #eee;
+  padding-top: 12px;
 }
 
-.badge {
-  align-self: flex-start;
-  background: #eef2ff;
-  color: var(--accent);
-  padding: 4px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.meta {
-  margin-top: auto;
-  padding-top: 8px;
+.summary-row {
   display: flex;
   justify-content: space-between;
-  font-weight: 600;
-}
-
-.out-of-stock {
-  color: #b91c1c;
+  margin-bottom: 8px;
+  font-size: 16px;
 }
