@@ -3,23 +3,46 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Responsive Catalog</title>
+  <title>Product Catalog & Cart</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="header">
     <h1>Product Catalog</h1>
     <div class="controls">
-      <input id="searchInput" type="search" placeholder="Search by name or ID..." />
+      <input type="text" id="searchInput" placeholder="Search products..." />
       <select id="categoryFilter">
-        <option value="ALL">All Categories</option>
+        <option value="all">All Categories</option>
       </select>
     </div>
   </header>
 
-  <main>
-    <p id="statusText" class="status"></p>
-    <section id="catalogGrid" class="grid" aria-live="polite"></section>
+  <main class="container">
+    <!-- Product Catalog Section -->
+    <section class="catalog-section">
+      <p id="statusEl" class="status">Loading products...</p>
+      <div id="catalogGrid" class="grid"></div>
+    </section>
+
+    <!-- Shopping Cart Section (Task 2) -->
+    <aside class="cart-section">
+      <h2>Shopping Cart</h2>
+      <p id="cartMessage" class="cart-message"></p>
+      <div id="cartItems" class="cart-items">
+        <p class="empty-cart">Your cart is empty.</p>
+      </div>
+      <div class="cart-summary">
+        <div class="summary-row">
+          <span>Total Items:</span>
+          <strong id="cartCount">0</strong>
+        </div>
+        <div class="summary-row">
+          <span>Subtotal:</span>
+          <strong id="cartSubtotal">$0.00</strong>
+        </div>
+        <button id="clearCartBtn" class="btn-secondary">Clear Cart</button>
+      </div>
+    </aside>
   </main>
 
   <script src="app.js"></script>
