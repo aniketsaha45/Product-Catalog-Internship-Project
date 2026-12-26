@@ -1,18 +1,26 @@
 const CSV_PATH = "practice-data.csv";
 
 const gridEl = document.getElementById("catalogGrid");
-const statusEl = document.getElementById("statusText");
+const statusEl = document.getElementById("statusEl");
 const searchEl = document.getElementById("searchInput");
 const categoryEl = document.getElementById("categoryFilter");
 
+// Cart Elements (Task 2)
+const cartItemsEl = document.getElementById("cartItems");
+const cartCountEl = document.getElementById("cartCount");
+const cartSubtotalEl = document.getElementById("cartSubtotal");
+const cartMessageEl = document.getElementById("cartMessage");
+const clearCartBtn = document.getElementById("clearCartBtn");
+
 let products = [];
+let cart = []; // Structure: [{ product_id, product_name, price, stock, quantity }]
 
 function parseCSV(text) {
   const lines = text.trim().split(/\r?\n/).filter(Boolean);
   if (lines.length < 2) return [];
 
   const headers = lines[0].split(",").map((h) => h.trim());
-  return lines.slice(1).map((line, idx) => {
+  return lines.slice(1).map((line) => {
     const cols = line.split(",").map((c) => c.trim());
     const row = {};
     headers.forEach((h, i) => {
@@ -23,18 +31,17 @@ function parseCSV(text) {
     const stock = Number(row.stock);
 
     return {
-      product_id: row.product_id || `ROW-${idx + 1}`,
-      name: row.name || "Unnamed Product",
+      product_id: row.product_id || "UNKNOWN",
+      product_name: row.product_name || "Unnamed Product",
       category: row.category || "Uncategorized",
-      price: Number.isFinite(price) ? price : null,
-      stock: Number.isFinite(stock) ? stock : null,
+      price: Number.isFinite(price) ? price : 0,
+      stock: Number.isFinite(stock) ? stock : 0,
     };
   });
 }
 
-function populateCategories(items) {
-  const categories = [...new Set(items.map((p) => p.category))].sort();
-  categoryEl.innerHTML = `<option value="ALL">All Categories</option>`;
+function populateCategories() {
+  const categories = [...new Set(products.map((p) => p.category))].sort();
   categories.forEach((cat) => {
     const opt = document.createElement("option");
     opt.value = cat;
@@ -43,66 +50,181 @@ function populateCategories(items) {
   });
 }
 
-function render() {
-  const q = searchEl.value.trim().toLowerCase();
-  const cat = categoryEl.value;
+function renderCatalog() {
+  const query = searchEl.value.trim().toLowerCase();
+  const selectedCat = categoryEl.value;
 
   const filtered = products.filter((p) => {
-    const matchesCat = cat === "ALL" || p.category === cat;
     const matchesQuery =
-      !q ||
-      p.name.toLowerCase().includes(q) ||
-      p.product_id.toLowerCase().includes(q);
-    return matchesCat && matchesQuery;
+      p.product_name.toLowerCase().includes(query) ||
+      p.category.toLowerCase().includes(query) ||
+      p.product_id.toLowerCase().includes(query);
+    const matchesCat = selectedCat === "all" || p.category === selectedCat;
+    return matchesQuery && matchesCat;
   });
 
-  statusEl.textContent = `Showing ${filtered.length} of ${products.length} items`;
+  gridEl.innerHTML = "";
+  statusEl.textContent = `Showing ${filtered.length} of ${products.length} products.`;
 
-  if (!filtered.length) {
-    gridEl.innerHTML = `<p>No matching products found.</p>`;
+  if (filtered.length === 0) {
+    gridEl.innerHTML = "<p>No matching products found.</p>";
     return;
   }
 
-  gridEl.innerHTML = filtered
-    .map((p) => {
-      const priceLabel = p.price !== null ? `₹${p.price}` : "Price N/A";
-      const stockLabel =
-        p.stock === null
-          ? "Stock N/A"
-          : p.stock > 0
-          ? `In stock: ${p.stock}`
-          : `<span class="out-of-stock">Out of stock</span>`;
+  filtered.forEach((p) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    const isOutOfStock = p.stock <= 0;
 
-      return `
-        <article class="card">
-          <div class="card-id">${p.product_id}</div>
-          <h2 class="card-title">${p.name}</h2>
-          <span class="badge">${p.category}</span>
-          <div class="meta">
-            <span>${priceLabel}</span>
-            <span>${stockLabel}</span>
-          </div>
-        </article>
-      `;
-    })
-    .join("");
+    card.innerHTML = `
+      <div>
+        <h3>${p.product_name}</h3>
+        <p class="meta">ID: ${p.product_id} | ${p.category}</p>
+      </div>
+      <div>
+        <p class="price">$${p.price.toFixed(2)}</p>
+        <p class="stock ${isOutOfStock ? "out" : ""}">
+          ${isOutOfStock ? "Out of stock" : `In stock: ${p.stock}`}
+        </p>
+      </div>
+      <button class="btn-primary" ${isOutOfStock ? "disabled" : ""} onclick="addToCart('${p.product_id}')">
+        ${isOutOfStock ? "Unavailable" : "Add to Cart"}
+      </button>
+    `;
+    gridEl.appendChild(card);
+  });
 }
 
+function showCartMessage(msg) {
+  cartMessageEl.textContent = msg;
+  setTimeout(() => {
+    if (cartMessageEl.textContent === msg) {
+      cartMessageEl.textContent = "";
+    }
+  }, 3000);
+}
+
+// Add item to cart with quantity limit validation
+function addToCart(productId) {
+  const product = products.find((p) => p.product_id === productId);
+  if (!product) {
+    showCartMessage("Error: Product not found.");
+    return;
+  }
+  if (product.stock <= 0) {
+    showCartMessage(`"${product.product_name}" is out of stock.`);
+    return;
+  }
+
+  const existing = cart.find((item) => item.product_id === productId);
+  if (existing) {
+    if (existing.quantity >= product.stock) {
+      showCartMessage(`Limit reached! Only ${product.stock} available in stock.`);
+      return;
+    }
+    existing.quantity += 1;
+  } else {
+    cart.push({
+      product_id: product.product_id,
+      product_name: product.product_name,
+      price: product.price,
+      stock: product.stock,
+      quantity: 1,
+    });
+  }
+  renderCart();
+}
+
+// Update quantity (+ / -) with validation
+function updateQuantity(productId, delta) {
+  const item = cart.find((i) => i.product_id === productId);
+  if (!item) return;
+
+  const newQty = item.quantity + delta;
+
+  if (newQty <= 0) {
+    removeFromCart(productId);
+    return;
+  }
+  if (newQty > item.stock) {
+    showCartMessage(`Cannot exceed available stock (${item.stock}) for ${item.product_name}.`);
+    return;
+  }
+
+  item.quantity = newQty;
+  renderCart();
+}
+
+// Remove item from cart
+function removeFromCart(productId) {
+  cart = cart.filter((item) => item.product_id !== productId);
+  renderCart();
+}
+
+// Clear entire cart
+clearCartBtn.addEventListener("click", () => {
+  cart = [];
+  renderCart();
+});
+
+// Render cart UI and calculate subtotal
+function renderCart() {
+  cartItemsEl.innerHTML = "";
+
+  if (cart.length === 0) {
+    cartItemsEl.innerHTML = '<p class="empty-cart">Your cart is empty.</p>';
+    cartCountEl.textContent = "0";
+    cartSubtotalEl.textContent = "$0.00";
+    return;
+  }
+
+  let totalItems = 0;
+  let subtotal = 0;
+
+  cart.forEach((item) => {
+    const lineTotal = item.price * item.quantity;
+    totalItems += item.quantity;
+    subtotal += lineTotal;
+
+    const div = document.createElement("div");
+    div.className = "cart-item";
+    div.innerHTML = `
+      <div class="cart-item-header">
+        <span>${item.product_name}</span>
+        <span>$${lineTotal.toFixed(2)}</span>
+      </div>
+      <div class="cart-item-controls">
+        <div class="qty-controls">
+          <button onclick="updateQuantity('${item.product_id}', -1)">-</button>
+          <span>${item.quantity}</span>
+          <button onclick="updateQuantity('${item.product_id}', 1)">+</button>
+        </div>
+        <button class="btn-danger" onclick="removeFromCart('${item.product_id}')">Remove</button>
+      </div>
+    `;
+    cartItemsEl.appendChild(div);
+  });
+
+  cartCountEl.textContent = totalItems;
+  cartSubtotalEl.textContent = `$${subtotal.toFixed(2)}`;
+}
+
+// Load CSV and initialize
 async function init() {
   try {
     const res = await fetch(CSV_PATH);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const csvText = await res.text();
-    products = parseCSV(csvText);
-    populateCategories(products);
-    render();
+    if (!res.ok) throw new Error(`Failed to load ${CSV_PATH}`);
+    const text = await res.text();
+    products = parseCSV(text);
+    populateCategories();
+    renderCatalog();
+    renderCart();
   } catch (err) {
-    statusEl.textContent =
-      "CSV load failed. Run a local server (e.g., Live Server or python -m http.server) instead of opening file:// directly.";
-    console.error(err);
+    statusEl.textContent = `Error: ${err.message}. Use Live Server to preview.`;
   }
 }
 
-searchEl.addEventListener("input", render);
-categoryEl.addEventListener("change", render);
+searchEl.addEventListener("input", renderCatalog);
+categoryEl.addEventListener("change", renderCatalog);
+
 init();
