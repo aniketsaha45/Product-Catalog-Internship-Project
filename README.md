@@ -1,17 +1,18 @@
-# Responsive Catalog
+# Retail Storefront – Task 2: Implement Cart Interactions
 
-## Overview
-Renders product cards from `data/practice-data.csv` using HTML, CSS Grid, and vanilla JavaScript.
-
-## Assumptions & Decisions
-- Missing or non-numeric `price`/`stock` values are safely shown as `N/A` instead of crashing rendering.
-- Filtering runs client-side by category and search text (`product_id` / `name`).
-
-## Limitations
-- Simple CSV splitting assumes no quoted commas inside values.
-- Requires a local HTTP server due to browser `fetch()` restrictions on `file://`.
+## Features Implemented
+- **Add to Cart**: Users can add any in-stock product from the catalog to the cart.
+- **Remove from Cart**: Users can remove individual items or clear the entire cart.
+- **Quantity Limits**: Quantity cannot go below `1` (decreasing from 1 removes the item) and cannot exceed the product's available `stock`.
+- **Calculated Subtotal**: Dynamically calculates total item count and subtotal (`price × quantity`).
 
 ## Validation Cases
-1. Valid CSV rows render all cards with category filter options.
-2. Search & category filters narrow displayed results accurately.
-3. Missing/zero stock values render without breaking layout.
+| Case Type | Action | Expected Result | Observed Result |
+| :--- | :--- | :--- | :--- |
+| Normal Case | Add a valid product and increase quantity | Item appears in cart, quantity increments, subtotal updates accurately | Passed |
+| Empty / Zero Case | Cart is empty or all items are removed | Displays "Your cart is empty", Total Items = 0, Subtotal = $0.00 | Passed |
+| Constraint Violation | Try adding more than available `stock` | Blocked with warning message showing max available stock | Passed |
+
+## Decisions & Limitations
+- Data is loaded directly from `practice-data.csv` using Fetch API (requires Live Server or GitHub Pages).
+- Cart state is stored in memory; refreshing the page resets the cart.
