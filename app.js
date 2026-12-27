@@ -1,9 +1,9 @@
 // Candidate data sources supporting both local preview and GitHub Pages paths
 const API_CANDIDATES = [
-  "./data/mock-products.json",
-  "./mock-products.json",
-  "./practice-data.csv",
-  "./data/practice-data.csv"
+  "data/mock-products.json",
+  "mock-products.json",
+  "practice-data.csv",
+  "data/practice-data.csv"
 ];
 
 // Offline fallback dataset when external files cannot be fetched
