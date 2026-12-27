@@ -399,7 +399,6 @@ if (categoryEl) categoryEl.addEventListener("change", renderCatalog);
 
 // Load catalog data and clear loading text once rendered
 async function init() {
-  if (statusEl) statusEl.textContent = "Loading products...";
   if (gridEl) gridEl.innerHTML = `<p class="loading-state">Loading catalog...</p>`;
 
   try {
