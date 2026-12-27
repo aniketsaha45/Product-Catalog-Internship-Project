@@ -1,4 +1,3 @@
-// Candidate data sources supporting both local preview and GitHub Pages paths
 const API_CANDIDATES = [
   "data/mock-products.json",
   "./data/mock-products.json",
@@ -10,7 +9,6 @@ const API_CANDIDATES = [
   "./data/practice-data.csv"
 ];
 
-// Offline fallback dataset when external files cannot be fetched
 const FALLBACK_MOCK_PRODUCTS = [
   { product_id: "PRODUCT-001", product_name: "Sample C", category: "Office", price: 94, stock: 1 },
   { product_id: "PRODUCT-002", product_name: "Sample A", category: "Electronics", price: 357, stock: 1 },
@@ -25,87 +23,75 @@ const FALLBACK_MOCK_PRODUCTS = [
 const CART_STORAGE_KEY = "product_catalog_cart_v1";
 
 // Catalog DOM elements
-const gridEl =
-  document.getElementById("catalogGrid") ||
-  document.getElementById("productsGrid") ||
-  document.querySelector(".catalog-grid");
-const statusEl =
-  document.getElementById("statusText") ||
-  document.getElementById("loadingStatus") ||
-  document.querySelector(".status-text");
-const searchEl =
-  document.getElementById("searchInput") ||
-  document.querySelector('input[type="search"]');
-const categoryEl =
-  document.getElementById("categoryFilter") ||
-  document.querySelector("select");
+const gridEl = document.getElementById("catalogGrid");
+const statusEl = document.getElementById("statusText");
+const searchEl = document.getElementById("searchInput");
+const categoryEl = document.getElementById("categoryFilter");
 
 // Cart DOM elements
-const cartItemsEl =
-  document.getElementById("cartItems") ||
-  document.querySelector(".cart-items");
-const cartTotalItemsEl =
-  document.getElementById("cartTotalItems") ||
-  document.getElementById("totalItems");
-const cartSubtotalEl =
-  document.getElementById("cartSubtotal") ||
-  document.getElementById("subtotal");
-const cartMessageEl =
-  document.getElementById("cartMessage") ||
-  document.querySelector(".cart-message");
-const clearCartBtnEl =
-  document.getElementById("clearCartBtn") ||
-  document.getElementById("clearCart");
+const cartItemsEl = document.getElementById("cartItems");
+const cartTotalItemsEl = document.getElementById("cartTotalItems");
+const cartSubtotalEl = document.getElementById("cartSubtotal");
+const cartMessageEl = document.getElementById("cartMessage");
+const clearCartBtnEl = document.getElementById("clearCartBtn");
 
 let allProducts = [];
 let cart = loadCart();
 
-function hideStatusBanner() {
+function hideLoadingStatus() {
   if (!statusEl) return;
   statusEl.textContent = "";
   statusEl.style.display = "none";
 }
 
-function showCartMessage(message, isError = false) {
+function showCartMessage(msg, isError = false) {
   if (!cartMessageEl) return;
-  cartMessageEl.textContent = message || "";
-  cartMessageEl.style.display = message ? "block" : "none";
+  cartMessageEl.textContent = msg || "";
+  cartMessageEl.style.display = msg ? "block" : "none";
   cartMessageEl.classList.toggle("error", Boolean(isError));
 }
 
-function formatINR(value) {
-  const num = Number(value) || 0;
-  return `₹${num.toFixed(2)}`;
+function formatINR(amount) {
+  return `₹${(Number(amount) || 0).toFixed(2)}`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function normalizeProduct(raw, index = 0) {
-  const id = raw?.product_id ?? raw?.id ?? `PRODUCT-${String(index + 1).padStart(3, "0")}`;
-  const name = raw?.product_name ?? raw?.name ?? `Sample ${String.fromCharCode(65 + (index % 3))}`;
-  const category = raw?.category ?? "General";
+  const productId = String(
+    raw?.product_id ?? raw?.id ?? `PRODUCT-${String(index + 1).padStart(3, "0")}`
+  ).trim();
+  const productName = String(
+    raw?.product_name ?? raw?.name ?? `Sample ${String.fromCharCode(65 + (index % 3))}`
+  ).trim();
+  const category = String(raw?.category ?? "General").trim() || "General";
   const price = Number(raw?.price ?? 0);
   const stock = Number(raw?.stock ?? 0);
 
   return {
-    product_id: String(id).trim(),
-    product_name: String(name).trim(),
-    category: String(category).trim() || "General",
+    product_id: productId,
+    product_name: productName,
+    category,
     price: Number.isFinite(price) && price >= 0 ? price : 0,
     stock: Number.isFinite(stock) && stock >= 0 ? Math.floor(stock) : 0
   };
 }
 
 function extractProductsFromPayload(payload) {
-  if (Array.isArray(payload)) {
-    return payload.map(normalizeProduct);
-  }
-  if (payload && Array.isArray(payload.products)) {
-    return payload.products.map(normalizeProduct);
-  }
+  if (Array.isArray(payload)) return payload.map(normalizeProduct);
+  if (payload && Array.isArray(payload.products)) return payload.products.map(normalizeProduct);
   return [];
 }
 
 function parseCsvRow(line) {
-  const values = [];
+  const result = [];
   let current = "";
   let inQuotes = false;
 
@@ -119,57 +105,53 @@ function parseCsvRow(line) {
         inQuotes = !inQuotes;
       }
     } else if (ch === "," && !inQuotes) {
-      values.push(current.trim());
+      result.push(current.trim());
       current = "";
     } else {
       current += ch;
     }
   }
-  values.push(current.trim());
-  return values;
+  result.push(current.trim());
+  return result;
 }
 
 function parseCsvProducts(csvText) {
   const lines = csvText
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((l) => l.trim())
     .filter(Boolean);
-
   if (lines.length < 2) return [];
 
   const headers = parseCsvRow(lines[0]);
-  return lines.slice(1).map((line, index) => {
+  return lines.slice(1).map((line, idx) => {
     const cols = parseCsvRow(line);
     const row = {};
-    headers.forEach((header, i) => {
-      row[header] = cols[i] ?? "";
+    headers.forEach((h, i) => {
+      row[h] = cols[i] ?? "";
     });
-    return normalizeProduct(row, index);
+    return normalizeProduct(row, idx);
   });
 }
 
 async function fetchProducts() {
   for (const candidate of API_CANDIDATES) {
     try {
-      const response = await fetch(candidate, { cache: "no-store" });
-      if (!response.ok) {
-        continue;
-      }
+      const res = await fetch(candidate, { cache: "no-store" });
+      if (!res.ok) continue;
 
-      const text = await response.text();
+      const text = await res.text();
       if (candidate.toLowerCase().endsWith(".csv")) {
-        const parsedCsv = parseCsvProducts(text);
-        if (parsedCsv.length > 0) return parsedCsv;
+        const parsed = parseCsvProducts(text);
+        if (parsed.length > 0) return parsed;
       } else {
-        const parsedJson = JSON.parse(text);
-        const normalized = extractProductsFromPayload(parsedJson);
+        const json = JSON.parse(text);
+        const normalized = extractProductsFromPayload(json);
         if (normalized.length > 0) return normalized;
       }
     } catch (_) {
-      // Ignore failed candidate and try next source
+      // Try next candidate path
     }
   }
-
   return FALLBACK_MOCK_PRODUCTS.map(normalizeProduct);
 }
 
@@ -197,105 +179,91 @@ function saveCart() {
   try {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
   } catch (_) {
-    // Ignore storage quota or privacy mode errors
+    // Ignore storage errors
   }
 }
 
-function getProductStock(productId) {
-  const found = allProducts.find((p) => p.product_id === productId);
-  return found ? found.stock : Infinity;
-}
-
-function populateCategoryFilter(products) {
+function populateCategories(products) {
   if (!categoryEl) return;
-  const currentValue = categoryEl.value || "all";
+  const current = categoryEl.value || "all";
   const categories = Array.from(
     new Set(products.map((p) => p.category).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b));
 
   categoryEl.innerHTML = `<option value="all">All Categories</option>`;
   categories.forEach((cat) => {
-    const opt = document.createElement("option");
-    opt.value = cat;
-    opt.textContent = cat;
-    categoryEl.appendChild(opt);
+    const option = document.createElement("option");
+    option.value = cat;
+    option.textContent = cat;
+    categoryEl.appendChild(option);
   });
 
-  if (categories.includes(currentValue)) {
-    categoryEl.value = currentValue;
-  } else {
-    categoryEl.value = "all";
-  }
+  categoryEl.value = categories.includes(current) ? current : "all";
 }
 
 function getFilteredProducts() {
-  const query = (searchEl?.value || "").trim().toLowerCase();
-  const selectedCategory = categoryEl?.value || "all";
+  const q = (searchEl?.value || "").trim().toLowerCase();
+  const cat = categoryEl?.value || "all";
 
-  return allProducts.filter((product) => {
-    const matchesCategory =
-      selectedCategory === "all" || product.category === selectedCategory;
-    const matchesQuery =
-      !query ||
-      product.product_name.toLowerCase().includes(query) ||
-      product.product_id.toLowerCase().includes(query) ||
-      product.category.toLowerCase().includes(query);
-    return matchesCategory && matchesQuery;
+  return allProducts.filter((p) => {
+    const matchCat = cat === "all" || p.category === cat;
+    const matchQuery =
+      !q ||
+      p.product_name.toLowerCase().includes(q) ||
+      p.product_id.toLowerCase().includes(q) ||
+      p.category.toLowerCase().includes(q);
+    return matchCat && matchQuery;
   });
 }
 
 function renderCatalog() {
-  hideStatusBanner();
+  hideLoadingStatus();
   if (!gridEl) return;
 
-  const filtered = getFilteredProducts();
-  gridEl.innerHTML = "";
-
-  if (filtered.length === 0) {
+  const list = getFilteredProducts();
+  if (list.length === 0) {
     gridEl.innerHTML = `<p class="empty-catalog">No matching products found.</p>`;
     return;
   }
 
-  filtered.forEach((product) => {
-    const inCart = cart.find((item) => item.product_id === product.product_id);
-    const inCartQty = inCart ? inCart.quantity : 0;
-    const remainingStock = Math.max(0, product.stock - inCartQty);
-    const isOutOfStock = product.stock <= 0 || remainingStock <= 0;
+  gridEl.innerHTML = list
+    .map((p) => {
+      const existing = cart.find((item) => item.product_id === p.product_id);
+      const inCartQty = existing ? existing.quantity : 0;
+      const outOfStock = p.stock <= 0;
+      const reachedLimit = !outOfStock && inCartQty >= p.stock;
 
-    const card = document.createElement("div");
-    card.className = "product-card";
-    card.innerHTML = `
-      <div class="product-header">
-        <h3 class="product-name">${escapeHtml(product.product_name)}</h3>
-        <span class="product-id">ID: ${escapeHtml(product.product_id)} | ${escapeHtml(product.category)}</span>
-      </div>
-      <div class="product-price">${formatINR(product.price)}</div>
-      <div class="product-stock ${product.stock <= 0 ? "out-of-stock" : "in-stock"}">
-        ${product.stock > 0 ? `In stock: ${product.stock}` : "Out of stock"}
-      </div>
-      <button
-        type="button"
-        class="add-to-cart-btn"
-        data-product-id="${escapeHtml(product.product_id)}"
-        ${isOutOfStock ? "disabled" : ""}
-      >
-        ${product.stock <= 0 ? "Unavailable" : isOutOfStock ? "Max in Cart" : "Add to Cart"}
-      </button>
-    `;
-    gridEl.appendChild(card);
-  });
+      return `
+        <article class="product-card">
+          <h3 class="product-name">${escapeHtml(p.product_name)}</h3>
+          <p class="product-meta">ID: ${escapeHtml(p.product_id)} | ${escapeHtml(p.category)}</p>
+          <p class="product-price">${formatINR(p.price)}</p>
+          <p class="product-stock ${outOfStock ? "out-of-stock" : "in-stock"}">
+            ${outOfStock ? "Out of stock" : `In stock: ${p.stock}`}
+          </p>
+          <button
+            type="button"
+            class="add-to-cart-btn"
+            data-product-id="${escapeHtml(p.product_id)}"
+            ${outOfStock || reachedLimit ? "disabled" : ""}
+          >
+            ${outOfStock ? "Unavailable" : reachedLimit ? "Max in Cart" : "Add to Cart"}
+          </button>
+        </article>
+      `;
+    })
+    .join("");
 }
 
 function addToCart(productId) {
   const product = allProducts.find((p) => p.product_id === productId);
   if (!product || product.stock <= 0) {
-    showCartMessage("This product is currently out of stock.", true);
+    showCartMessage("This item is out of stock.", true);
     return;
   }
 
   const existing = cart.find((item) => item.product_id === productId);
   const currentQty = existing ? existing.quantity : 0;
-
   if (currentQty >= product.stock) {
     showCartMessage(
       `Limit reached: only ${product.stock} available in stock for ${product.product_name}.`,
@@ -305,10 +273,8 @@ function addToCart(productId) {
   }
 
   if (existing) {
-    existing.quantity = currentQty + 1;
+    existing.quantity += 1;
     existing.price = product.price;
-    existing.product_name = product.product_name;
-    existing.category = product.category;
   } else {
     cart.push({
       product_id: product.product_id,
@@ -325,25 +291,25 @@ function addToCart(productId) {
   renderCatalog();
 }
 
-function updateCartQuantity(productId, delta) {
+function changeQuantity(productId, delta) {
   const idx = cart.findIndex((item) => item.product_id === productId);
   if (idx === -1) return;
 
-  const item = cart[idx];
-  const stockLimit = getProductStock(productId);
-  const nextQty = item.quantity + delta;
+  const product = allProducts.find((p) => p.product_id === productId);
+  const stockLimit = product ? product.stock : Infinity;
+  const nextQty = cart[idx].quantity + delta;
 
   if (nextQty <= 0) {
     cart.splice(idx, 1);
     showCartMessage("");
   } else if (nextQty > stockLimit) {
     showCartMessage(
-      `Limit reached: only ${stockLimit} available in stock for ${item.product_name}.`,
+      `Limit reached: only ${stockLimit} available in stock for ${cart[idx].product_name}.`,
       true
     );
     return;
   } else {
-    item.quantity = nextQty;
+    cart[idx].quantity = nextQty;
     showCartMessage("");
   }
 
@@ -352,7 +318,7 @@ function updateCartQuantity(productId, delta) {
   renderCatalog();
 }
 
-function removeFromCart(productId) {
+function removeItem(productId) {
   cart = cart.filter((item) => item.product_id !== productId);
   showCartMessage("");
   saveCart();
@@ -369,7 +335,7 @@ function clearCart() {
 }
 
 function renderCart() {
-  const normalizedCart = cart
+  cart = cart
     .map((item) => ({
       ...item,
       quantity: Math.max(0, Math.floor(Number(item.quantity) || 0)),
@@ -377,17 +343,14 @@ function renderCart() {
     }))
     .filter((item) => item.quantity > 0);
 
-  cart = normalizedCart;
-
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.price, 0);
 
-  if (cartTotalItemsEl) {
-    cartTotalItemsEl.textContent = String(totalItems);
-  }
-  if (cartSubtotalEl) {
-    cartSubtotalEl.textContent = formatINR(subtotal);
-  }
+  const totalEl = cartTotalItemsEl || document.getElementById("totalItems");
+  const subEl = cartSubtotalEl || document.getElementById("subtotal");
+
+  if (totalEl) totalEl.textContent = String(totalItems);
+  if (subEl) subEl.textContent = formatINR(subtotal);
 
   if (!cartItemsEl) return;
 
@@ -397,79 +360,58 @@ function renderCart() {
   }
 
   cartItemsEl.innerHTML = cart
-    .map((item) => {
-      const lineTotal = item.quantity * item.price;
-      return `
-        <div class="cart-item" data-product-id="${escapeHtml(item.product_id)}">
+    .map(
+      (item) => `
+        <div class="cart-item">
           <div class="cart-item-info">
             <div class="cart-item-name">${escapeHtml(item.product_name)}</div>
-            <div class="cart-item-meta">${escapeHtml(item.product_id)} • ${formatINR(item.price)} each</div>
+            <div class="cart-item-meta">${formatINR(item.price)} each</div>
           </div>
-          <div class="cart-item-controls">
-            <button type="button" class="qty-btn" data-action="dec" data-product-id="${escapeHtml(item.product_id)}">-</button>
-            <span class="qty-value">${item.quantity}</span>
-            <button type="button" class="qty-btn" data-action="inc" data-product-id="${escapeHtml(item.product_id)}">+</button>
-            <span class="cart-item-total">${formatINR(lineTotal)}</span>
-            <button type="button" class="remove-btn" data-action="remove" data-product-id="${escapeHtml(item.product_id)}">Remove</button>
+          <div class="cart-item-actions">
+            <button type="button" class="qty-btn" data-action="dec" data-id="${escapeHtml(item.product_id)}">-</button>
+            <span class="cart-item-qty">${item.quantity}</span>
+            <button type="button" class="qty-btn" data-action="inc" data-id="${escapeHtml(item.product_id)}">+</button>
+            <button type="button" class="remove-btn" data-action="remove" data-id="${escapeHtml(item.product_id)}">Remove</button>
           </div>
         </div>
-      `;
-    })
+      `
+    )
     .join("");
 }
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 function bindEvents() {
-  if (searchEl) {
-    searchEl.addEventListener("input", renderCatalog);
-  }
-  if (categoryEl) {
-    categoryEl.addEventListener("change", renderCatalog);
-  }
+  searchEl?.addEventListener("input", renderCatalog);
+  categoryEl?.addEventListener("change", renderCatalog);
 
-  if (gridEl) {
-    gridEl.addEventListener("click", (event) => {
-      const btn = event.target.closest(".add-to-cart-btn");
-      if (!btn || btn.disabled) return;
-      const productId = btn.getAttribute("data-product-id");
-      if (productId) addToCart(productId);
-    });
-  }
+  gridEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".add-to-cart-btn");
+    if (!btn || btn.disabled) return;
+    const id = btn.getAttribute("data-product-id");
+    if (id) addToCart(id);
+  });
 
-  if (cartItemsEl) {
-    cartItemsEl.addEventListener("click", (event) => {
-      const btn = event.target.closest("button[data-action]");
-      if (!btn) return;
-      const action = btn.getAttribute("data-action");
-      const productId = btn.getAttribute("data-product-id");
-      if (!productId) return;
+  cartItemsEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-action]");
+    if (!btn) return;
+    const action = btn.getAttribute("data-action");
+    const id = btn.getAttribute("data-id");
+    if (!id) return;
 
-      if (action === "inc") updateCartQuantity(productId, 1);
-      else if (action === "dec") updateCartQuantity(productId, -1);
-      else if (action === "remove") removeFromCart(productId);
-    });
-  }
+    if (action === "inc") changeQuantity(id, 1);
+    else if (action === "dec") changeQuantity(id, -1);
+    else if (action === "remove") removeItem(id);
+  });
 
-  if (clearCartBtnEl) {
-    clearCartBtnEl.addEventListener("click", clearCart);
-  }
+  clearCartBtnEl?.addEventListener("click", clearCart);
 }
 
 async function init() {
-  hideStatusBanner();
+  hideLoadingStatus();
   bindEvents();
   renderCart();
 
   allProducts = await fetchProducts();
-  populateCategoryFilter(allProducts);
+  populateCategories(allProducts);
   renderCatalog();
   renderCart();
 }
