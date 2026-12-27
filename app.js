@@ -378,7 +378,7 @@ function renderCart() {
     })
     .join("");
 
-  const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const totalItems = cart.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   if (cartTotalItemsEl) cartTotalItemsEl.textContent = String(totalItems);
