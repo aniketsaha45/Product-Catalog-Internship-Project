@@ -1,26 +1,20 @@
+// Candidate data sources supporting both local preview and GitHub Pages paths
 const API_CANDIDATES = [
-  "data/mock-products.json",
   "./data/mock-products.json",
-  "mock-products.json",
   "./mock-products.json",
-  "practice-data.csv",
   "./practice-data.csv",
-  "data/practice-data.csv",
   "./data/practice-data.csv"
 ];
 
+// Offline fallback dataset when external files cannot be fetched
 const FALLBACK_MOCK_PRODUCTS = [
   { product_id: "PRODUCT-001", product_name: "Sample C", category: "Office", price: 94, stock: 1 },
   { product_id: "PRODUCT-002", product_name: "Sample A", category: "Electronics", price: 357, stock: 1 },
   { product_id: "PRODUCT-003", product_name: "Sample C", category: "Accessories", price: 147, stock: 18 },
-  { product_id: "PRODUCT-004", product_name: "Sample A", category: "Office", price: 353, stock: 16 },
+  { product_id: "PRODUCT-004", product_name: "Sample C", category: "Office", price: 445, stock: 20 },
   { product_id: "PRODUCT-005", product_name: "Sample B", category: "Office", price: 151, stock: 0 },
-  { product_id: "PRODUCT-006", product_name: "Sample A", category: "Office", price: 353, stock: 16 },
-  { product_id: "PRODUCT-007", product_name: "Sample B", category: "Electronics", price: 404, stock: 9 },
-  { product_id: "PRODUCT-008", product_name: "Sample A", category: "Office", price: 176, stock: 16 }
+  { product_id: "PRODUCT-006", product_name: "Sample A", category: "Office", price: 353, stock: 16 }
 ];
-
-const CART_STORAGE_KEY = "product_catalog_cart_v1";
 
 // Catalog DOM elements
 const gridEl = document.getElementById("catalogGrid");
@@ -35,26 +29,175 @@ const cartSubtotalEl = document.getElementById("cartSubtotal");
 const cartMessageEl = document.getElementById("cartMessage");
 const clearCartBtnEl = document.getElementById("clearCartBtn");
 
-let allProducts = [];
-let cart = loadCart();
+let products = [];
+let cart = [];
 
-function hideLoadingStatus() {
-  if (!statusEl) return;
-  statusEl.textContent = "";
-  statusEl.style.display = "none";
+// Format numeric values as INR currency
+const formatINR = (amount) => {
+  const numeric = Number.isFinite(Number(amount)) ? Number(amount) : 0;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(numeric);
+};
+
+// Normalize raw JSON or CSV rows into a consistent product schema
+function normalizeProduct(row, index = 0) {
+  const rawId = row?.product_id ?? row?.id ?? `PRODUCT-${String(index + 1).padStart(3, "0")}`;
+  const product_id = String(rawId).trim() || `PRODUCT-${String(index + 1).padStart(3, "0")}`;
+
+  const rawName = row?.product_name ?? row?.name ?? row?.title ?? "Unnamed Product";
+  const product_name = String(rawName).trim() || "Unnamed Product";
+
+  const rawCategory = row?.category ?? "Uncategorized";
+  const category = String(rawCategory).trim() || "Uncategorized";
+
+  const parsedPrice = Number(row?.price);
+  const price = Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0;
+
+  const parsedStock = Number(row?.stock);
+  const stock = Number.isFinite(parsedStock) && parsedStock >= 0 ? Math.floor(parsedStock) : 0;
+
+  return { product_id, product_name, category, price, stock };
 }
 
-function showCartMessage(msg, isError = false) {
-  if (!cartMessageEl) return;
-  cartMessageEl.textContent = msg || "";
-  cartMessageEl.style.display = msg ? "block" : "none";
-  cartMessageEl.classList.toggle("error", Boolean(isError));
+// Parse CSV text into normalized product records
+function parseCsvProducts(csvText) {
+  const lines = String(csvText || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  if (lines.length < 2) return [];
+
+  const splitCsvLine = (line) => {
+    const cells = [];
+    let current = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < line.length; i += 1) {
+      const char = line[i];
+      if (char === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (char === "," && !inQuotes) {
+        cells.push(current.trim());
+        current = "";
+      } else {
+        current += char;
+      }
+    }
+    cells.push(current.trim());
+    return cells;
+  };
+
+  const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const rows = [];
+
+  for (let i = 1; i < lines.length; i += 1) {
+    const values = splitCsvLine(lines[i]);
+    const record = {};
+    headers.forEach((header, idx) => {
+      record[header] = values[idx] ?? "";
+    });
+    rows.push(normalizeProduct(record, i - 1));
+  }
+
+  return rows;
 }
 
-function formatINR(amount) {
-  return `₹${(Number(amount) || 0).toFixed(2)}`;
+// Extract product arrays from various JSON response shapes
+function parseJsonPayload(payload) {
+  const list = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.products)
+      ? payload.products
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : [];
+
+  return list.map((item, idx) => normalizeProduct(item, idx));
 }
 
+// Fetch products across candidate URLs with fallback to built-in data
+async function fetchMockProducts() {
+  let lastError = null;
+
+  for (const url of API_CANDIDATES) {
+    try {
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} for ${url}`);
+      }
+
+      const rawText = await response.text();
+      if (!rawText.trim()) {
+        throw new Error(`Empty response from ${url}`);
+      }
+
+      if (url.toLowerCase().endsWith(".csv")) {
+        const items = parseCsvProducts(rawText);
+        if (items.length > 0) {
+          return { items, source: url };
+        }
+      } else {
+        const parsed = JSON.parse(rawText);
+        const items = parseJsonPayload(parsed);
+        if (items.length > 0) {
+          return { items, source: url };
+        }
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  if (lastError) {
+    console.warn("Falling back to built-in mock data:", lastError);
+  }
+
+  return {
+    items: FALLBACK_MOCK_PRODUCTS.map((item, idx) => normalizeProduct(item, idx)),
+    source: "fallback-mock"
+  };
+}
+
+// Populate category dropdown while preserving existing selection if possible
+function populateCategories() {
+  if (!categoryEl) return;
+
+  const previous = categoryEl.value || "all";
+  categoryEl.innerHTML = "";
+
+  const allOption = document.createElement("option");
+  allOption.value = "all";
+  allOption.textContent = "All Categories";
+  categoryEl.appendChild(allOption);
+
+  const categories = [...new Set(products.map((p) => p.category))]
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+
+  categories.forEach((cat) => {
+    const option = document.createElement("option");
+    option.value = cat;
+    option.textContent = cat;
+    categoryEl.appendChild(option);
+  });
+
+  const exists = [...categoryEl.options].some((opt) => opt.value === previous);
+  categoryEl.value = exists ? previous : "all";
+}
+
+// Escape text for safe HTML interpolation
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -64,190 +207,62 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function normalizeProduct(raw, index = 0) {
-  const productId = String(
-    raw?.product_id ?? raw?.id ?? `PRODUCT-${String(index + 1).padStart(3, "0")}`
-  ).trim();
-  const productName = String(
-    raw?.product_name ?? raw?.name ?? `Sample ${String.fromCharCode(65 + (index % 3))}`
-  ).trim();
-  const category = String(raw?.category ?? "General").trim() || "General";
-  const price = Number(raw?.price ?? 0);
-  const stock = Number(raw?.stock ?? 0);
-
-  return {
-    product_id: productId,
-    product_name: productName,
-    category,
-    price: Number.isFinite(price) && price >= 0 ? price : 0,
-    stock: Number.isFinite(stock) && stock >= 0 ? Math.floor(stock) : 0
-  };
+// Escape text for safe HTML attributes
+function escapeAttr(value) {
+  return escapeHtml(value).replace(/`/g, "&#96;");
 }
 
-function extractProductsFromPayload(payload) {
-  if (Array.isArray(payload)) return payload.map(normalizeProduct);
-  if (payload && Array.isArray(payload.products)) return payload.products.map(normalizeProduct);
-  return [];
-}
-
-function parseCsvRow(line) {
-  const result = [];
-  let current = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === "," && !inQuotes) {
-      result.push(current.trim());
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  result.push(current.trim());
-  return result;
-}
-
-function parseCsvProducts(csvText) {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
-
-  const headers = parseCsvRow(lines[0]);
-  return lines.slice(1).map((line, idx) => {
-    const cols = parseCsvRow(line);
-    const row = {};
-    headers.forEach((h, i) => {
-      row[h] = cols[i] ?? "";
-    });
-    return normalizeProduct(row, idx);
-  });
-}
-
-async function fetchProducts() {
-  for (const candidate of API_CANDIDATES) {
-    try {
-      const res = await fetch(candidate, { cache: "no-store" });
-      if (!res.ok) continue;
-
-      const text = await res.text();
-      if (candidate.toLowerCase().endsWith(".csv")) {
-        const parsed = parseCsvProducts(text);
-        if (parsed.length > 0) return parsed;
-      } else {
-        const json = JSON.parse(text);
-        const normalized = extractProductsFromPayload(json);
-        if (normalized.length > 0) return normalized;
-      }
-    } catch (_) {
-      // Try next candidate path
-    }
-  }
-  return FALLBACK_MOCK_PRODUCTS.map(normalizeProduct);
-}
-
-function loadCart() {
-  try {
-    const raw = localStorage.getItem(CART_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((item) => ({
-        product_id: String(item.product_id || ""),
-        product_name: String(item.product_name || "Item"),
-        category: String(item.category || "General"),
-        price: Number(item.price) || 0,
-        quantity: Math.max(0, Math.floor(Number(item.quantity) || 0))
-      }))
-      .filter((item) => item.product_id && item.quantity > 0);
-  } catch (_) {
-    return [];
-  }
-}
-
-function saveCart() {
-  try {
-    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
-  } catch (_) {
-    // Ignore storage errors
-  }
-}
-
-function populateCategories(products) {
-  if (!categoryEl) return;
-  const current = categoryEl.value || "all";
-  const categories = Array.from(
-    new Set(products.map((p) => p.category).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b));
-
-  categoryEl.innerHTML = `<option value="all">All Categories</option>`;
-  categories.forEach((cat) => {
-    const option = document.createElement("option");
-    option.value = cat;
-    option.textContent = cat;
-    categoryEl.appendChild(option);
-  });
-
-  categoryEl.value = categories.includes(current) ? current : "all";
-}
-
-function getFilteredProducts() {
-  const q = (searchEl?.value || "").trim().toLowerCase();
-  const cat = categoryEl?.value || "all";
-
-  return allProducts.filter((p) => {
-    const matchCat = cat === "all" || p.category === cat;
-    const matchQuery =
-      !q ||
-      p.product_name.toLowerCase().includes(q) ||
-      p.product_id.toLowerCase().includes(q) ||
-      p.category.toLowerCase().includes(q);
-    return matchCat && matchQuery;
-  });
-}
-
+// Render filtered product cards and update status summary
 function renderCatalog() {
-  hideLoadingStatus();
   if (!gridEl) return;
 
-  const list = getFilteredProducts();
-  if (list.length === 0) {
-    gridEl.innerHTML = `<p class="empty-catalog">No matching products found.</p>`;
+  const query = (searchEl?.value || "").trim().toLowerCase();
+  const selectedCategory = categoryEl?.value || "all";
+
+  const filtered = products.filter((p) => {
+    const matchesQuery =
+      !query ||
+      p.product_name.toLowerCase().includes(query) ||
+      p.product_id.toLowerCase().includes(query) ||
+      p.category.toLowerCase().includes(query);
+
+    const matchesCategory = selectedCategory === "all" || p.category === selectedCategory;
+    return matchesQuery && matchesCategory;
+  });
+
+  if (statusEl && products.length > 0) {
+    statusEl.textContent = `Showing ${filtered.length} of ${products.length} products`;
+  }
+
+  if (filtered.length === 0) {
+    gridEl.innerHTML = `<p class="empty-state">No products match your filter.</p>`;
     return;
   }
 
-  gridEl.innerHTML = list
+  gridEl.innerHTML = filtered
     .map((p) => {
-      const existing = cart.find((item) => item.product_id === p.product_id);
-      const inCartQty = existing ? existing.quantity : 0;
-      const outOfStock = p.stock <= 0;
-      const reachedLimit = !outOfStock && inCartQty >= p.stock;
+      const inStock = p.stock > 0;
+      const stockClass = inStock ? "stock" : "stock out";
+      const stockText = inStock ? `In stock: ${p.stock}` : "Out of stock";
+      const safeId = escapeAttr(p.product_id);
 
       return `
-        <article class="product-card">
-          <h3 class="product-name">${escapeHtml(p.product_name)}</h3>
-          <p class="product-meta">ID: ${escapeHtml(p.product_id)} | ${escapeHtml(p.category)}</p>
-          <p class="product-price">${formatINR(p.price)}</p>
-          <p class="product-stock ${outOfStock ? "out-of-stock" : "in-stock"}">
-            ${outOfStock ? "Out of stock" : `In stock: ${p.stock}`}
-          </p>
+        <article class="card">
+          <div>
+            <h3>${escapeHtml(p.product_name)}</h3>
+            <span class="meta">ID: ${escapeHtml(p.product_id)} | ${escapeHtml(p.category)}</span>
+          </div>
+          <div>
+            <p class="price">${formatINR(p.price)}</p>
+            <p class="${stockClass}">${stockText}</p>
+          </div>
           <button
+            class="btn-primary"
             type="button"
-            class="add-to-cart-btn"
-            data-product-id="${escapeHtml(p.product_id)}"
-            ${outOfStock || reachedLimit ? "disabled" : ""}
+            ${inStock ? "" : "disabled"}
+            onclick="addToCart('${safeId}')"
           >
-            ${outOfStock ? "Unavailable" : reachedLimit ? "Max in Cart" : "Add to Cart"}
+            ${inStock ? "Add to Cart" : "Unavailable"}
           </button>
         </article>
       `;
@@ -255,165 +270,168 @@ function renderCatalog() {
     .join("");
 }
 
+// Display transient feedback messages in the cart panel
+function setCartMessage(msg = "") {
+  if (cartMessageEl) {
+    cartMessageEl.textContent = msg;
+  }
+}
+
+// Add a product to the cart while enforcing stock limits
 function addToCart(productId) {
-  const product = allProducts.find((p) => p.product_id === productId);
-  if (!product || product.stock <= 0) {
-    showCartMessage("This item is out of stock.", true);
+  const product = products.find((p) => p.product_id === productId);
+  if (!product) {
+    setCartMessage("Product not found.");
+    return;
+  }
+
+  if (product.stock <= 0) {
+    setCartMessage(`${product.product_name} is out of stock.`);
     return;
   }
 
   const existing = cart.find((item) => item.product_id === productId);
-  const currentQty = existing ? existing.quantity : 0;
-  if (currentQty >= product.stock) {
-    showCartMessage(
-      `Limit reached: only ${product.stock} available in stock for ${product.product_name}.`,
-      true
-    );
-    return;
-  }
-
   if (existing) {
+    if (existing.quantity >= product.stock) {
+      setCartMessage(`Limit reached: only ${product.stock} available in stock for ${product.product_name}.`);
+      return;
+    }
     existing.quantity += 1;
-    existing.price = product.price;
+    setCartMessage("");
   } else {
     cart.push({
       product_id: product.product_id,
       product_name: product.product_name,
-      category: product.category,
       price: product.price,
+      stock: product.stock,
       quantity: 1
     });
+    setCartMessage("");
   }
 
-  showCartMessage("");
-  saveCart();
   renderCart();
-  renderCatalog();
 }
 
-function changeQuantity(productId, delta) {
-  const idx = cart.findIndex((item) => item.product_id === productId);
-  if (idx === -1) return;
+// Adjust cart item quantity or remove when reaching zero
+function updateQuantity(productId, delta) {
+  const item = cart.find((entry) => entry.product_id === productId);
+  if (!item) return;
 
-  const product = allProducts.find((p) => p.product_id === productId);
-  const stockLimit = product ? product.stock : Infinity;
-  const nextQty = cart[idx].quantity + delta;
+  const product = products.find((p) => p.product_id === productId);
+  const maxStock = product ? product.stock : item.stock;
+  const nextQty = item.quantity + delta;
 
   if (nextQty <= 0) {
-    cart.splice(idx, 1);
-    showCartMessage("");
-  } else if (nextQty > stockLimit) {
-    showCartMessage(
-      `Limit reached: only ${stockLimit} available in stock for ${cart[idx].product_name}.`,
-      true
-    );
+    removeFromCart(productId);
     return;
-  } else {
-    cart[idx].quantity = nextQty;
-    showCartMessage("");
   }
 
-  saveCart();
+  if (nextQty > maxStock) {
+    setCartMessage(`Limit reached: only ${maxStock} available in stock for ${item.product_name}.`);
+    return;
+  }
+
+  item.quantity = nextQty;
+  setCartMessage("");
   renderCart();
-  renderCatalog();
 }
 
-function removeItem(productId) {
-  cart = cart.filter((item) => item.product_id !== productId);
-  showCartMessage("");
-  saveCart();
+// Remove a single item from the cart
+function removeFromCart(productId) {
+  cart = cart.filter((entry) => entry.product_id !== productId);
+  setCartMessage("");
   renderCart();
-  renderCatalog();
 }
 
-function clearCart() {
-  cart = [];
-  showCartMessage("");
-  saveCart();
-  renderCart();
-  renderCatalog();
-}
-
+// Render cart line items, totals, and subtotal
 function renderCart() {
-  cart = cart
-    .map((item) => ({
-      ...item,
-      quantity: Math.max(0, Math.floor(Number(item.quantity) || 0)),
-      price: Number(item.price) || 0
-    }))
-    .filter((item) => item.quantity > 0);
-
-  const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.price, 0);
-
-  const totalEl = cartTotalItemsEl || document.getElementById("totalItems");
-  const subEl = cartSubtotalEl || document.getElementById("subtotal");
-
-  if (totalEl) totalEl.textContent = String(totalItems);
-  if (subEl) subEl.textContent = formatINR(subtotal);
-
   if (!cartItemsEl) return;
 
   if (cart.length === 0) {
-    cartItemsEl.innerHTML = `<p class="empty-cart">Your cart is empty.</p>`;
+    cartItemsEl.innerHTML = `<p class="empty-state">Your cart is empty.</p>`;
+    if (cartTotalItemsEl) cartTotalItemsEl.textContent = "0";
+    if (cartSubtotalEl) cartSubtotalEl.textContent = formatINR(0);
     return;
   }
 
   cartItemsEl.innerHTML = cart
-    .map(
-      (item) => `
+    .map((item) => {
+      const lineTotal = item.price * item.quantity;
+      const safeId = escapeAttr(item.product_id);
+
+      return `
         <div class="cart-item">
-          <div class="cart-item-info">
-            <div class="cart-item-name">${escapeHtml(item.product_name)}</div>
-            <div class="cart-item-meta">${formatINR(item.price)} each</div>
+          <div class="cart-item-header">
+            <span>${escapeHtml(item.product_name)}</span>
+            <span>${formatINR(lineTotal)}</span>
           </div>
-          <div class="cart-item-actions">
-            <button type="button" class="qty-btn" data-action="dec" data-id="${escapeHtml(item.product_id)}">-</button>
-            <span class="cart-item-qty">${item.quantity}</span>
-            <button type="button" class="qty-btn" data-action="inc" data-id="${escapeHtml(item.product_id)}">+</button>
-            <button type="button" class="remove-btn" data-action="remove" data-id="${escapeHtml(item.product_id)}">Remove</button>
+          <div class="cart-item-controls">
+            <div class="qty-controls">
+              <button type="button" onclick="updateQuantity('${safeId}', -1)">-</button>
+              <span>${item.quantity}</span>
+              <button type="button" onclick="updateQuantity('${safeId}', 1)">+</button>
+            </div>
+            <button class="btn-danger" type="button" onclick="removeFromCart('${safeId}')">Remove</button>
           </div>
         </div>
-      `
-    )
+      `;
+    })
     .join("");
+
+  const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+  if (cartTotalItemsEl) cartTotalItemsEl.textContent = String(totalItems);
+  if (cartSubtotalEl) cartSubtotalEl.textContent = formatINR(subtotal);
 }
 
-function bindEvents() {
-  searchEl?.addEventListener("input", renderCatalog);
-  categoryEl?.addEventListener("change", renderCatalog);
-
-  gridEl?.addEventListener("click", (e) => {
-    const btn = e.target.closest(".add-to-cart-btn");
-    if (!btn || btn.disabled) return;
-    const id = btn.getAttribute("data-product-id");
-    if (id) addToCart(id);
+// Attach filter and cart action listeners
+if (clearCartBtnEl) {
+  clearCartBtnEl.addEventListener("click", () => {
+    cart = [];
+    setCartMessage("");
+    renderCart();
   });
-
-  cartItemsEl?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-action]");
-    if (!btn) return;
-    const action = btn.getAttribute("data-action");
-    const id = btn.getAttribute("data-id");
-    if (!id) return;
-
-    if (action === "inc") changeQuantity(id, 1);
-    else if (action === "dec") changeQuantity(id, -1);
-    else if (action === "remove") removeItem(id);
-  });
-
-  clearCartBtnEl?.addEventListener("click", clearCart);
 }
 
+if (searchEl) searchEl.addEventListener("input", renderCatalog);
+if (categoryEl) categoryEl.addEventListener("change", renderCatalog);
+
+// Load catalog data and clear loading text once rendered
 async function init() {
-  hideLoadingStatus();
-  bindEvents();
-  renderCart();
+  if (gridEl) gridEl.innerHTML = `<p class="loading-state">Loading catalog...</p>`;
 
-  allProducts = await fetchProducts();
-  populateCategories(allProducts);
-  renderCatalog();
-  renderCart();
+  try {
+    const { items, source } = await fetchMockProducts();
+
+    if (!Array.isArray(items) || items.length === 0) {
+      products = [];
+      populateCategories();
+      renderCatalog();
+      renderCart();
+      if (statusEl) statusEl.textContent = "No products available in API response.";
+      return;
+    }
+
+    products = items;
+    populateCategories();
+    renderCatalog();
+    renderCart();
+
+    // Overwrite the initial loading message after rendering completes
+    if (statusEl) {
+      statusEl.textContent = `Showing ${products.length} of ${products.length} products (source: ${source})`;
+    }
+  } catch (error) {
+    console.error("Failed to load mock API:", error);
+    products = [];
+    populateCategories();
+    renderCart();
+    if (gridEl) {
+      gridEl.innerHTML = `<p class="error-state">Failed to load mock product API. Please check your data source.</p>`;
+    }
+    if (statusEl) statusEl.textContent = "Error loading catalog.";
+  }
 }
 
-document.addEventListener("DOMContentLoaded", init);
+init();
