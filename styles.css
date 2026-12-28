@@ -239,7 +239,7 @@ button {
 .cart-section {
   position: sticky;
   top: 6.25rem;
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(30, 27, 75, 0.90);
   backdrop-filter: blur(14px);
   border-radius: var(--radius-xl);
   padding: 1.6rem;
