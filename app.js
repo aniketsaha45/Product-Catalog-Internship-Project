@@ -18,19 +18,36 @@ const FALLBACK_MOCK_PRODUCTS = [
 
 // Catalog DOM elements
 const gridEl = document.getElementById("catalogGrid");
-const statusEl = document.getElementById("statusText");
+const statusEl = document.getElementById("statusEl") || document.getElementById("statusText");
 const searchEl = document.getElementById("searchInput");
 const categoryEl = document.getElementById("categoryFilter");
+const themeToggleEl = document.getElementById("themeToggle");
 
 // Cart DOM elements
 const cartItemsEl = document.getElementById("cartItems");
-const cartTotalItemsEl = document.getElementById("cartTotalItems");
+const cartTotalItemsEl = document.getElementById("cartCount") || document.getElementById("cartTotalItems");
 const cartSubtotalEl = document.getElementById("cartSubtotal");
 const cartMessageEl = document.getElementById("cartMessage");
 const clearCartBtnEl = document.getElementById("clearCartBtn");
 
 let products = [];
 let cart = [];
+
+// Theme toggle persistence
+function initThemeToggle() {
+  const savedTheme = localStorage.getItem("catalog-theme");
+  const isDark = savedTheme === "dark";
+  document.body.classList.toggle("dark-theme", isDark);
+
+  if (themeToggleEl) {
+    themeToggleEl.checked = isDark;
+    themeToggleEl.addEventListener("change", () => {
+      const enabled = themeToggleEl.checked;
+      document.body.classList.toggle("dark-theme", enabled);
+      localStorage.setItem("catalog-theme", enabled ? "dark" : "light");
+    });
+  }
+}
 
 // Format numeric values as INR currency
 const formatINR = (amount) => {
@@ -399,6 +416,7 @@ if (categoryEl) categoryEl.addEventListener("change", renderCatalog);
 
 // Load catalog data and clear loading text once rendered
 async function init() {
+  initThemeToggle();
   if (gridEl) gridEl.innerHTML = `<p class="loading-state">Loading catalog...</p>`;
 
   try {
