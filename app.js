@@ -438,7 +438,7 @@ async function init() {
 
     // Overwrite the initial loading message after rendering completes
     if (statusEl) {
-      statusEl.textContent = `Showing ${products.length} of ${products.length} products (source: ${source})`;
+      statusEl.textContent = `Showing ${products.length} of ${products.length} products`;
     }
   } catch (error) {
     console.error("Failed to load mock API:", error);
